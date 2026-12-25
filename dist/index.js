@@ -37,6 +37,80 @@ export function toTemplate(draft) {
 }
 export class InputError extends Error {
 }
+/** Where the JSON breaks. Every JavaScript engine words its own message differently, and most of them give no place. */
+function firstFault(text) {
+    let at = 0;
+    const space = () => { while (' \t\r\n'.includes(text[at] ?? '-'))
+        at++; };
+    const read = (pattern) => { pattern.lastIndex = at; const found = pattern.test(text); if (found)
+        at = pattern.lastIndex; return found; };
+    const fail = (expected) => { throw { at, expected }; };
+    const string = () => { if (!read(/"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-f]{4}))*"/iy))
+        fail(text[at] === '"' ? 'string' : 'name'); };
+    const value = () => {
+        space();
+        const open = text[at];
+        if (open === '"')
+            string();
+        else if (open === '{' || open === '[') {
+            const close = open === '{' ? '}' : ']';
+            at++;
+            space();
+            if (text[at] === close)
+                at++;
+            else
+                for (;;) {
+                    if (open === '{') {
+                        space();
+                        string();
+                        space();
+                        if (text[at] !== ':')
+                            fail(':');
+                        at++;
+                    }
+                    value();
+                    space();
+                    if (text[at] === close) {
+                        at++;
+                        break;
+                    }
+                    if (text[at] !== ',')
+                        fail(',');
+                    at++;
+                }
+        }
+        else if (!read(/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?|true|false|null/iy))
+            fail('value');
+    };
+    try {
+        value();
+        space();
+        if (at < text.length)
+            fail('end');
+    }
+    catch (fault) {
+        return fault instanceof RangeError ? null : fault;
+    }
+    return null;
+}
+/** Explains the first mistake in the JSON to a person who does not write JSON every day. */
+function jsonProblem(text) {
+    const fault = firstFault(text);
+    if (!fault)
+        return 'This is not valid JSON.';
+    if (fault.at >= text.trimEnd().length)
+        return 'This JSON stops too early. Add the missing quote or closing bracket at the end.';
+    const lines = text.slice(0, fault.at).split('\n');
+    const here = text[fault.at];
+    const why = '\'‘’“”'.includes(here) ? 'JSON needs straight double quotes (").'
+        : '}]'.includes(here) && /,\s*$/.test(lines.join('\n')) ? 'Remove the comma before the closing bracket.'
+            : fault.expected === ',' ? 'A comma or a closing bracket is missing.'
+                : fault.expected === ':' ? 'A colon is missing after the name.'
+                    : fault.expected === 'string' ? 'This text has no closing quote, or it has a line break inside. Write a line break as \\n.'
+                        : fault.expected === 'end' ? 'There is more text after the end of the JSON.'
+                            : fault.expected === 'name' ? 'A name in double quotes should be here.' : 'A value is missing or not in quotes.';
+    return `This is not valid JSON. Look at line ${lines.length}, column ${lines[lines.length - 1].length + 1}: ${why}`;
+}
 /** Accepts one template, a list, Meta's { data: [...] } reply, or the short form with header, body, footer and buttons. */
 export function readTemplates(input) {
     let value = input;
@@ -44,8 +118,8 @@ export function readTemplates(input) {
         try {
             value = JSON.parse(value);
         }
-        catch (error) {
-            throw new InputError(`This is not valid JSON. ${error.message}`);
+        catch {
+            throw new InputError(jsonProblem(value));
         }
     }
     if (isRecord(value) && Array.isArray(value.data))
@@ -361,25 +435,29 @@ export function checkTemplate(template) {
 }
 /** Checks a whole file, including templates that repeat each other's text. */
 export function checkTemplates(input) {
-    const templates = readTemplates(input);
-    const reports = templates.map(checkTemplate);
+    return checkFiles([{ file: '', input }])[0].reports;
+}
+/** Checks several files as one set, because Meta compares a new template with all the others in the account. */
+export function checkFiles(files) {
     const seen = new Map();
-    templates.forEach((template, i) => {
-        if (upper(template.category) === 'AUTHENTICATION')
-            return;
-        const text = (type) => (template.components ?? []).find(part => upper(part.type) === type)?.text?.trim() ?? '';
-        if (!text('BODY'))
-            return;
-        const key = JSON.stringify([text('BODY'), text('FOOTER')]);
-        const before = seen.get(key);
-        if (before === undefined) {
-            seen.set(key, i);
-            return;
-        }
-        if (reports[before].name === reports[i].name && reports[before].language === reports[i].language)
-            return;
-        reports[i].problems.unshift({ id: 'DUPLICATE', level: 'error', where: 'Template', message: `The body and footer are the same as in “${reports[before].name}” (${reports[before].language}).`, fix: 'Change the text, or use the template you already have.', source: RULES.DUPLICATE.source });
-        reports[i].verdict = 'fix';
-    });
-    return reports;
+    return files.map(({ file, input }) => ({
+        file,
+        reports: readTemplates(input).map(template => {
+            const report = checkTemplate(template);
+            const text = (type) => (template.components ?? []).find(part => upper(part.type) === type)?.text?.trim() ?? '';
+            if (upper(template.category) === 'AUTHENTICATION' || !text('BODY'))
+                return report;
+            const key = JSON.stringify([text('BODY'), text('FOOTER')]);
+            const before = seen.get(key);
+            if (!before)
+                seen.set(key, { file, report });
+            // The same name and language is one template, exported or listed twice.
+            else if (before.report.name !== report.name || before.report.language !== report.language) {
+                const place = before.file === file ? '' : ` in ${before.file}`;
+                report.problems.unshift({ id: 'DUPLICATE', level: 'error', where: 'Template', message: `The body and footer are the same as in “${before.report.name}” (${before.report.language})${place}.`, fix: 'Change the text, or use the template you already have.', source: RULES.DUPLICATE.source });
+                report.verdict = 'fix';
+            }
+            return report;
+        }),
+    }));
 }

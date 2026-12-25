@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { checkTemplates, RULES, type Report } from './index.ts'
+import { checkFiles, readTemplates, RULES, type Report, type Template } from './index.ts'
 
 const HELP = `whatsapp-template-checker: find WhatsApp template problems before Meta does
 
@@ -55,16 +55,18 @@ function main(args: string[]): number {
   }
   if (!paths.length) { console.error(HELP); return 2 }
 
-  const all: { file: string; reports: Report[] }[] = []
+  const read: { file: string; input: Template[] }[] = []
   try {
     const files = paths.flatMap(path => path === '-' ? ['-'] : filesIn(path))
     if (!files.length) { console.error('No JSON files found.'); return 2 }
     for (const file of files) {
-      try { all.push({ file: file === '-' ? 'standard input' : file, reports: checkTemplates(readFileSync(file === '-' ? 0 : file, 'utf8')) }) }
+      try { read.push({ file: file === '-' ? 'standard input' : file, input: readTemplates(readFileSync(file === '-' ? 0 : file, 'utf8')) }) }
       catch (error) { console.error(`${file}: ${(error as Error).message}`); return 2 }
     }
   } catch (error) { console.error((error as Error).message); return 2 }
 
+  // One set, so a text that two files share is found too.
+  const all = checkFiles(read)
   const reports = all.flatMap(entry => entry.reports)
   if (options.json) console.log(JSON.stringify(all, null, 2))
   else {

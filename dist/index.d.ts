@@ -89,3 +89,11 @@ export declare function readTemplates(input: unknown): Template[];
 export declare function checkTemplate(template: Template): Report;
 /** Checks a whole file, including templates that repeat each other's text. */
 export declare function checkTemplates(input: unknown): Report[];
+/** Checks several files as one set, because Meta compares a new template with all the others in the account. */
+export declare function checkFiles(files: {
+    file: string;
+    input: unknown;
+}[]): {
+    file: string;
+    reports: Report[];
+}[];

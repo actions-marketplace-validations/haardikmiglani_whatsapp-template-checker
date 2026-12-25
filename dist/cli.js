@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkTemplates, RULES } from "./index.js";
+import { checkFiles, readTemplates, RULES } from "./index.js";
 const HELP = `whatsapp-template-checker: find WhatsApp template problems before Meta does
 
   whatsapp-template-checker FILE...        check JSON files or folders of them
@@ -72,7 +72,7 @@ function main(args) {
         console.error(HELP);
         return 2;
     }
-    const all = [];
+    const read = [];
     try {
         const files = paths.flatMap(path => path === '-' ? ['-'] : filesIn(path));
         if (!files.length) {
@@ -81,7 +81,7 @@ function main(args) {
         }
         for (const file of files) {
             try {
-                all.push({ file: file === '-' ? 'standard input' : file, reports: checkTemplates(readFileSync(file === '-' ? 0 : file, 'utf8')) });
+                read.push({ file: file === '-' ? 'standard input' : file, input: readTemplates(readFileSync(file === '-' ? 0 : file, 'utf8')) });
             }
             catch (error) {
                 console.error(`${file}: ${error.message}`);
@@ -93,6 +93,8 @@ function main(args) {
         console.error(error.message);
         return 2;
     }
+    // One set, so a text that two files share is found too.
+    const all = checkFiles(read);
     const reports = all.flatMap(entry => entry.reports);
     if (options.json)
         console.log(JSON.stringify(all, null, 2));

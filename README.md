@@ -63,7 +63,7 @@ Order Update (en_US) in order.json
 | **Category** | Discounts, offers and other promotion in a utility template |
 | **Wording** | A request for a full card or Aadhaar number, a line that reads as a threat |
 | **Special formats** | Carousels, limited-time offers, copy-code buttons and one-time password templates |
-| **Lists** | Two templates in one file with the same name, or with the same text |
+| **Lists** | Two templates with the same text, also when they are in different files |
 
 There are 35 rules. [docs/RULES.md](docs/RULES.md) lists each one with the Meta page it comes from. The rules were checked on 25 December 2026.
 

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import { checkTemplate, checkTemplates, LIMITS, readTemplates, RULES, type Component, type RuleId, type Template } from '../src/index.ts'
+import { checkTemplate, checkTemplates, LIMITS, readTemplates, RULES, type Component, type Report, type RuleId, type Template } from '../src/index.ts'
 
 const example = (name: string) => readFileSync(new URL(`../examples/${name}.json`, import.meta.url), 'utf8')
 const body = (text: string, examples: string[] = []): Component => ({ type: 'BODY', text, ...(examples.length ? { example: { body_text: [examples] } } : {}) })
@@ -144,6 +146,17 @@ test('inputs: short form, Graph API lists and mistakes', () => {
   assert.equal(checkTemplates(JSON.stringify(short))[0].verdict, 'ready')
   assert.equal(checkTemplates({ data: [template([plain]), template([body('Your parcel has left our warehouse.')])] }).length, 2)
   for (const bad of ['{', '[]', '[1]', '{"name":"x"}', '{"components":{}}', '{"components":[1]}']) assert.throws(() => readTemplates(bad), /./, bad)
+  for (const [bad, message] of [
+    ['{\n  "name": "a"\n  "language": "en"\n}', /line 3, column 3: A comma/],
+    ['{ "name": "a"', /stops too early/],
+    ['{ "name": "a", }', /line 1, column 16: Remove the comma/],
+    ["{ 'name': 'a' }", /column 3: JSON needs straight double quotes/],
+    ['{ "name" "a" }', /A colon is missing/],
+    ['{ "body": "one\ntwo" }', /column 11: This text has no closing quote/],
+    ['{ "name": }', /column 11: A value is missing/],
+    ['{ "name": hello }', /column 11: A value is missing/],
+    ['{} {}', /more text after the end/],
+  ] as const) assert.throws(() => readTemplates(bad), message, bad)
   // Hostile shapes must not crash the checker.
   for (const parts of [[{ type: null }], [{ type: 'BUTTONS' }], [{ type: 'CAROUSEL', cards: [{}] }], [{ type: 'BODY', text: 'x', example: { body_text: 'y' } }]]) assert.ok(checkTemplates({ name: 'a', components: parts })[0].problems.length)
 })
@@ -179,4 +192,35 @@ test('command line: exit codes, JSON and annotations', () => {
   assert.equal(JSON.parse(run(['--json', 'examples/ready.json']).stdout)[0].reports[0].verdict, 'ready')
   const hostile = JSON.stringify(template([body('Hi')], { name: 'x\n::error::injected' }))
   assert.ok(!/^::error::injected/m.test(run(['--github', '-'], hostile).stdout.split('\n').filter(line => line.startsWith('::')).join('\n')))
+})
+
+test('a text that two files share is found, whatever the order of the files', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'templates-'))
+  const same = [body('Your parcel has left our warehouse and arrives on Friday.')]
+  writeFileSync(join(folder, 'a.json'), JSON.stringify(template(same, { name: 'parcel_sent' })))
+  writeFileSync(join(folder, 'b.json'), JSON.stringify(template(same, { name: 'parcel_left' })))
+  // An export next to its own source is one template, not a repeat.
+  writeFileSync(join(folder, 'c.json'), JSON.stringify(template(same, { name: 'parcel_sent' })))
+  const run = (...args: string[]) => spawnSync(process.execPath, [new URL('../src/cli.ts', import.meta.url).pathname, '--json', ...args], { encoding: 'utf8' })
+  const result = run(folder)
+  assert.equal(result.status, 1)
+  const files = JSON.parse(result.stdout) as { file: string; reports: Report[] }[]
+  assert.deepEqual(files.map(({ reports }) => reports[0].problems.some(problem => problem.id === 'DUPLICATE')), [false, true, false])
+  assert.match(files[1].reports[0].problems[0].message, /“parcel_sent” \(en(?:_US)?\) in .*a\.json/)
+  assert.equal(run(join(folder, 'a.json')).status, 0)
+  rmSync(folder, { recursive: true })
+})
+
+test('the JSON reader agrees with JSON.parse on what is valid', () => {
+  const seed = '{"a":[1,-2.5e+3,true,null,"x\\n\\u00e9"],"b":{"c":""}, "d" : [ ] }'
+  let state = 7
+  const random = (n: number) => (state = (state * 1103515245 + 12345) % 2147483648) % n
+  for (let i = 0; i < 20000; i++) {
+    const at = random(seed.length)
+    const text = seed.slice(0, at) + '{}[],:"\\ 0-e\nx'[random(14)] + seed.slice(at + random(3))
+    let valid = true
+    try { JSON.parse(text) } catch { valid = false }
+    if (!valid) assert.throws(() => readTemplates(text), /line \d+, column \d+: |stops too early/, text)
+  }
+  assert.throws(() => readTemplates('['.repeat(200000)), /not valid JSON|too early/)
 })
