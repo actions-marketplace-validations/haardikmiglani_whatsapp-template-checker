@@ -1,0 +1,23 @@
+name: WhatsApp Template Checker
+description: Find what Meta could reject in your WhatsApp message templates. Offline, no access token.
+author: Haardik Miglani
+branding:
+  icon: message-circle
+  color: green
+inputs:
+  path:
+    description: JSON files or folders of templates, separated by spaces
+    default: .
+  fail-on:
+    description: Fail on errors (error) or on errors and warnings (warning)
+    default: error
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CHECK_PATH: ${{ inputs.path }}
+        CHECK_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        read -ra paths <<< "$CHECK_PATH"
+        node "$GITHUB_ACTION_PATH/dist/cli.js" "${paths[@]}" --github --fail-on "$CHECK_FAIL_ON"

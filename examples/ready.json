@@ -1,0 +1,11 @@
+{
+  "name": "order_shipped",
+  "language": "en_US",
+  "category": "UTILITY",
+  "components": [
+    { "type": "HEADER", "format": "TEXT", "text": "Your order is on its way" },
+    { "type": "BODY", "text": "Hi {{1}}, we have shipped order {{2}}. It should reach you by {{3}}. You can follow it with the button below.", "example": { "body_text": [["Asha", "TEST-1042", "Friday"]] } },
+    { "type": "FOOTER", "text": "Reply STOP to turn off order updates" },
+    { "type": "BUTTONS", "buttons": [{ "type": "URL", "text": "Track order", "url": "https://example.com/track/{{1}}", "example": ["https://example.com/track/TEST-1042"] }] }
+  ]
+}

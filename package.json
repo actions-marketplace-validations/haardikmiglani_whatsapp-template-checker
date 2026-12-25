@@ -1,0 +1,23 @@
+{
+  "name": "whatsapp-template-checker",
+  "version": "1.0.0",
+  "description": "Check WhatsApp message templates against Meta's rules before you submit them. Finds rejection risks, wrong categories, broken variables and button mistakes. Offline, no token.",
+  "keywords": ["whatsapp", "whatsapp-business-api", "whatsapp-cloud-api", "whatsapp-template", "message-template", "template-rejected", "template-validator", "linter", "meta", "mcp", "github-action", "cli"],
+  "homepage": "https://www.haardik.in/tools/whatsapp-template-checker",
+  "repository": { "type": "git", "url": "git+https://github.com/haardikmiglani/whatsapp-template-checker.git" },
+  "bugs": "https://github.com/haardikmiglani/whatsapp-template-checker/issues",
+  "author": "Haardik Miglani <contact@haardik.in> (https://www.haardik.in)",
+  "license": "MIT",
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "bin": { "whatsapp-template-checker": "dist/cli.js" },
+  "files": ["dist", "SKILL.md", "examples", "docs"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "docs": "node scripts/docs.mjs",
+    "test": "node --test tests/*.test.ts"
+  },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.0" }
+}

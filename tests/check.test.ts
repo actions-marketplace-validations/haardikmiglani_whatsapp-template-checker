@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import test from 'node:test'
+import { checkTemplate, checkTemplates, LIMITS, readTemplates, RULES, type Component, type RuleId, type Template } from '../src/index.ts'
+
+const example = (name: string) => readFileSync(new URL(`../examples/${name}.json`, import.meta.url), 'utf8')
+const body = (text: string, examples: string[] = []): Component => ({ type: 'BODY', text, ...(examples.length ? { example: { body_text: [examples] } } : {}) })
+const template = (components: Component[], more: Partial<Template> = {}): Template => ({ name: 'test_template', language: 'en', category: 'UTILITY', components, ...more })
+const ids = (value: Template) => checkTemplate(value).problems.map(problem => problem.id)
+const has = (value: Template, id: RuleId) => assert.ok(ids(value).includes(id), `${id} missing from ${ids(value).join(', ') || 'nothing'}`)
+const hasNot = (value: Template, id: RuleId) => assert.ok(!ids(value).includes(id), `${id} should not be reported`)
+const plain = body('Your order has been confirmed. Thank you for choosing us.')
+
+test('a well-formed template is ready', () => {
+  const [report] = checkTemplates(example('ready'))
+  assert.deepEqual(report.problems, [])
+  assert.equal(report.verdict, 'ready')
+  assert.deepEqual(report.counts.variables, 3)
+})
+
+test('names, languages and categories', () => {
+  for (const name of ['Order Update', 'order-update', 'ÖRDER', '']) has(template([plain], { name }), 'NAME')
+  assert.match(checkTemplate(template([plain], { name: 'Order Update!' })).problems[0].fix, /order_update\./)
+  has(template([plain], { name: 'a'.repeat(513) }), 'NAME')
+  hasNot(template([plain], { name: 'a'.repeat(512) }), 'NAME')
+  for (const language of ['english', 'EN', 'en-US', '']) has(template([plain], { language }), 'LANGUAGE')
+  for (const language of ['en', 'en_US', 'hi', 'zh_HK', 'prs_AF']) hasNot(template([plain], { language }), 'LANGUAGE')
+  has(template([plain], { category: 'TRANSACTIONAL' }), 'CATEGORY')
+  hasNot(template([plain], { category: 'utility' }), 'CATEGORY')
+})
+
+test('length limits count characters, not code units', () => {
+  hasNot(template([body('a'.repeat(1024))]), 'BODY_LENGTH')
+  has(template([body('a'.repeat(1025))]), 'BODY_LENGTH')
+  hasNot(template([body('😀'.repeat(1024))]), 'BODY_LENGTH')
+  has(template([{ type: 'HEADER', format: 'TEXT', text: 'a'.repeat(61) }, plain]), 'HEADER_LENGTH')
+  has(template([plain, { type: 'FOOTER', text: 'a'.repeat(61) }]), 'FOOTER_LENGTH')
+  hasNot(template([{ type: 'HEADER', format: 'TEXT', text: 'a'.repeat(60) }, plain, { type: 'FOOTER', text: 'a'.repeat(60) }]), 'HEADER_LENGTH')
+})
+
+test('variables: braces, names, order and examples', () => {
+  has(template([body('Hello {{1} your order is ready to collect', ['x'])]), 'VARIABLE_BRACES')
+  has(template([body('Hello {1}} your order is ready to collect', ['x'])]), 'VARIABLE_BRACES')
+  has(template([body('Hello {{first name}}, your order is ready to collect', ['x'])]), 'VARIABLE_NAME')
+  has(template([body('You saved {{$1}} on the order that we sent today', ['x'])]), 'VARIABLE_NAME')
+  has(template([body('Hello {{1}}, your order {{3}} is ready to collect today', ['a', 'b'])]), 'VARIABLE_ORDER')
+  has(template([body('Hello {{2}}, your order {{3}} is ready to collect today', ['a', 'b'])]), 'VARIABLE_ORDER')
+  hasNot(template([body('Order {{2}} for {{1}} is ready to collect at the shop', ['a', 'b'])]), 'VARIABLE_ORDER')
+  has(template([body('Hello {{1}}, order {{order_id}} is ready to collect today', ['a', 'b'])]), 'VARIABLE_MIXED')
+  has(template([body('Hello {{1}}, your order is ready to collect')]), 'EXAMPLE_MISSING')
+  has(template([body('Hello {{1}}, your order is ready to collect', [' '])]), 'EXAMPLE_MISSING')
+  hasNot(template([{ type: 'BODY', text: 'Hello {{first_name}}, your order is ready to collect', example: { body_text_named_params: [{ param_name: 'first_name', example: 'Asha' }] } }]), 'EXAMPLE_MISSING')
+})
+
+test('a variable cannot be the first or last thing in the body', () => {
+  has(template([body('{{1}}, your order is ready to collect today', ['a'])]), 'VARIABLE_EDGE')
+  has(template([body('Your order will reach you on {{1}}', ['a'])]), 'VARIABLE_EDGE')
+  has(template([body('Your order will reach you on *{{1}}*', ['a'])]), 'VARIABLE_EDGE')
+  hasNot(template([body('Your order will reach you on {{1}}.', ['a'])]), 'VARIABLE_EDGE')
+})
+
+test('too many variables, and only variables', () => {
+  has(template([body('Hi {{1}} {{2}} {{3}} ok', ['a', 'b', 'c'])]), 'VARIABLE_DENSITY')
+  has(template([body('{{1}}', ['a'])]), 'LOOKS_UNCLEAR')
+  hasNot(template([body('Hi {{1}}, your order {{2}} is on its way and should arrive soon.', ['a', 'b'])]), 'VARIABLE_DENSITY')
+})
+
+test('headers', () => {
+  has(template([{ type: 'HEADER', format: 'TEXT', text: '*Sale*' }, plain]), 'HEADER_MARKDOWN')
+  hasNot(template([{ type: 'HEADER', format: 'TEXT', text: 'Order {{order_id}}', example: { header_text_named_params: [{ param_name: 'order_id', example: '1' }] } }, plain]), 'HEADER_MARKDOWN')
+  has(template([{ type: 'HEADER', format: 'TEXT', text: '{{1}} and {{2}}', example: { header_text: ['a', 'b'] } }, plain]), 'HEADER_VARIABLES')
+  has(template([{ type: 'HEADER', format: 'IMAGE' }, plain]), 'EXAMPLE_MISSING')
+  hasNot(template([{ type: 'HEADER', format: 'IMAGE', example: { header_handle: ['4::abc'] } }, plain]), 'EXAMPLE_MISSING')
+  has(template([{ type: 'HEADER', format: 'AUDIO' }, plain]), 'HEADER_FORMAT')
+})
+
+test('buttons', () => {
+  const buttons = (...list: Component['buttons'] & object) => template([plain, { type: 'BUTTONS', buttons: list }])
+  const reply = (text: string) => ({ type: 'QUICK_REPLY', text })
+  const link = (url: string, example?: string[]) => ({ type: 'URL', text: 'Open', url, ...(example ? { example } : {}) })
+  has(buttons(reply('Yes'), link('https://example.com'), reply('No')), 'BUTTON_ORDER')
+  hasNot(buttons(link('https://example.com'), reply('Yes'), reply('No')), 'BUTTON_ORDER')
+  has(buttons(...Array.from({ length: 11 }, (_, i) => reply(`Choice ${i}`))), 'BUTTON_COUNT')
+  has(buttons(link('https://a.example'), link('https://b.example'), link('https://c.example')), 'BUTTON_COUNT')
+  has(buttons(reply('a'.repeat(26))), 'BUTTON_TEXT')
+  has(buttons(reply('')), 'BUTTON_TEXT')
+  has(buttons(link('example.com')), 'BUTTON_URL')
+  has(buttons(link('https://example.com/{{1}}/track', ['https://example.com/1/track'])), 'BUTTON_URL')
+  has(buttons(link('https://example.com/{{1}}')), 'EXAMPLE_MISSING')
+  hasNot(buttons(link('https://example.com/{{1}}', ['https://example.com/1'])), 'BUTTON_URL')
+  has(buttons({ type: 'PHONE_NUMBER', text: 'Call', phone_number: 'call us' }), 'BUTTON_PHONE')
+  hasNot(buttons({ type: 'PHONE_NUMBER', text: 'Call', phone_number: '+91 12345 67890' }), 'BUTTON_PHONE')
+  has(buttons({ type: 'COPY_CODE', example: 'A'.repeat(21) }), 'BUTTON_CODE')
+  assert.equal(checkTemplate(buttons(reply('Yes'), link('https://example.com'))).verdict, 'ready', 'a note does not change the verdict')
+})
+
+test('utility templates that promote something', () => {
+  for (const text of ['Your order has shipped. Get 20% off your next order.', 'Your order is confirmed. Use coupon SAVE10 on your next visit.', 'Your bill is ready. Hurry, this price ends today!', 'Your order was delivered. Check out our new arrivals.', 'You have items left in your cart. Complete your purchase today.', 'Thank you for your order. Enjoy {{1}}% off next time you visit us.']) has(template([body(text, ['15'])]), 'LOOKS_MARKETING')
+  for (const text of ['Your offer letter is ready to download from your account.', 'We offer support every day from 9 to 6 for your order.', 'Your sale deed has been registered at the office today.', 'Your payment of ₹500 is due on 5 June. Ignore this if you have paid.', 'Your order has been delivered to your door today.']) hasNot(template([body(text)]), 'LOOKS_MARKETING')
+  hasNot(template([body('Get 20% off your next order with us this week.')], { category: 'MARKETING' }), 'LOOKS_MARKETING')
+  assert.equal(checkTemplate(template([body('Get 20% off your next order with us this week.')])).category.likely, 'MARKETING')
+})
+
+test('one-time codes belong in authentication templates', () => {
+  has(template([body('Your OTP is {{1}}. Do not share it with anyone.', ['123456'])]), 'LOOKS_AUTHENTICATION')
+  has(template([body('Hello, {{1}} is your verification code for today.', ['123456'])]), 'LOOKS_AUTHENTICATION')
+  hasNot(template([body('We will never ask for your OTP or your password.')]), 'LOOKS_AUTHENTICATION')
+  const authentication = template([{ type: 'BODY', add_security_recommendation: true }, { type: 'FOOTER', code_expiration_minutes: 10 }, { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE', text: 'Copy code' }] }], { category: 'AUTHENTICATION' })
+  assert.deepEqual(ids(authentication), [])
+  has({ ...authentication, components: authentication.components!.slice(0, 2) }, 'AUTHENTICATION')
+  has({ ...authentication, components: [...authentication.components!, { type: 'HEADER', format: 'TEXT', text: 'Hi' }] }, 'AUTHENTICATION')
+  has({ ...authentication, components: [authentication.components![0], { type: 'FOOTER', code_expiration_minutes: 91 }, authentication.components![2]] }, 'AUTHENTICATION')
+})
+
+test('sensitive details and threats', () => {
+  for (const text of ['Please reply with your Aadhaar number to finish your KYC.', 'Share your full card number and CVV to get the refund.', 'Kindly send a copy of your passport to complete the check.']) has(template([body(text)]), 'SENSITIVE_DATA')
+  for (const text of ['Reply with the last four digits of your card number to confirm.', 'Never share your card number or CVV with anyone.', 'Do not send your Aadhaar number over chat.', 'We received your PAN and your account is active.']) hasNot(template([body(text)]), 'SENSITIVE_DATA')
+  has(template([body('Pay today or we will take legal action against you.')]), 'THREAT')
+  hasNot(template([body('Your payment is due on 5 June. Reply HELP if you need more time.')]), 'THREAT')
+})
+
+test('carousels and limited-time offers', () => {
+  const card = (text = 'A pair of shoes', format = 'IMAGE') => ({ components: [{ type: 'HEADER', format, example: { header_handle: ['x'] } }, body(text), { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'More' }] }] })
+  const carousel = (...cards: { components: Component[] }[]) => template([body('Have a look at these shoes from our summer range.'), { type: 'CAROUSEL', cards }], { category: 'MARKETING' })
+  assert.deepEqual(ids(carousel(card(), card())), [])
+  has(carousel(card()), 'CAROUSEL')
+  has(carousel(card(), card('A pair of boots', 'VIDEO')), 'CAROUSEL')
+  has(carousel(card('a'.repeat(161)), card()), 'CAROUSEL')
+  const offer = (text: string, more: Component[] = []) => template([{ type: 'LIMITED_TIME_OFFER', limited_time_offer: { text, has_expiration: true } }, body('Save on your next order with this code before it ends.'), { type: 'BUTTONS', buttons: [{ type: 'COPY_CODE', example: 'SAVE10' }, { type: 'URL', text: 'Shop', url: 'https://example.com' }] }, ...more], { category: 'MARKETING' })
+  assert.deepEqual(ids(offer('Ends tonight')), [])
+  has(offer('This offer ends tonight at 12'), 'OFFER')
+  has(offer('Ends tonight', [{ type: 'FOOTER', text: 'Terms apply' }]), 'OFFER')
+})
+
+test('duplicates in one file', () => {
+  const copy = (name: string, language = 'en') => template([plain], { name, language })
+  assert.equal(checkTemplates([copy('one'), copy('two')])[1].problems[0].id, 'DUPLICATE')
+  assert.equal(checkTemplates([copy('one'), template([body('Your parcel has left our warehouse and is on its way.')], { name: 'two' })])[1].verdict, 'ready')
+})
+
+test('inputs: short form, Graph API lists and mistakes', () => {
+  const short = { name: 'welcome', language: 'en', category: 'UTILITY', header: 'Hello', body: 'Hi {{1}}, your account is ready to use.', examples: { 1: 'Asha' } }
+  assert.equal(checkTemplates(JSON.stringify(short))[0].verdict, 'ready')
+  assert.equal(checkTemplates({ data: [template([plain]), template([body('Your parcel has left our warehouse.')])] }).length, 2)
+  for (const bad of ['{', '[]', '[1]', '{"name":"x"}', '{"components":{}}', '{"components":[1]}']) assert.throws(() => readTemplates(bad), /./, bad)
+  // Hostile shapes must not crash the checker.
+  for (const parts of [[{ type: null }], [{ type: 'BUTTONS' }], [{ type: 'CAROUSEL', cards: [{}] }], [{ type: 'BODY', text: 'x', example: { body_text: 'y' } }]]) assert.ok(checkTemplates({ name: 'a', components: parts })[0].problems.length)
+})
+
+test('long hostile text is checked quickly', () => {
+  const start = performance.now()
+  for (const text of ['{'.repeat(60000), 'send '.repeat(12000), 'offer '.repeat(10000), '{{1}} '.repeat(10000), 'code '.repeat(12000)]) checkTemplate(template([body(text)]))
+  assert.ok(performance.now() - start < 3000, `${Math.round(performance.now() - start)} ms`)
+})
+
+test('every rule has an official source and a test or an example', () => {
+  const tests = readFileSync(new URL(import.meta.url), 'utf8')
+  for (const [id, rule] of Object.entries(RULES)) {
+    assert.match(rule.source, /^https:\/\/developers\.facebook\.com\//)
+    assert.ok(tests.includes(`'${id}'`) || ['COMPONENT', 'BODY_MISSING', 'FOOTER_VARIABLES', 'DESKTOP_HIDDEN'].includes(id), `no test for ${id}`)
+  }
+  has(template([plain, plain]), 'COMPONENT')
+  has(template([]), 'BODY_MISSING')
+  has(template([plain, { type: 'FOOTER', text: 'Ref {{1}} here' }]), 'FOOTER_VARIABLES')
+  assert.equal(LIMITS.body, 1024)
+})
+
+test('command line: exit codes, JSON and annotations', () => {
+  const run = (args: string[], input?: string) => spawnSync(process.execPath, [new URL('../src/cli.ts', import.meta.url).pathname, ...args], { input, encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname })
+  assert.equal(run(['examples/ready.json']).status, 0)
+  assert.equal(run(['examples/needs-work.json']).status, 1)
+  assert.equal(run([]).status, 2)
+  assert.equal(run(['missing.json']).status, 2)
+  assert.equal(run(['--fail-on', 'nothing', 'examples']).status, 2)
+  const warning = JSON.stringify(template([body('Your order has shipped. Get 20% off your next order.')]))
+  assert.equal(run(['-'], warning).status, 0)
+  assert.equal(run(['-', '--fail-on', 'warning'], warning).status, 1)
+  assert.equal(JSON.parse(run(['--json', 'examples/ready.json']).stdout)[0].reports[0].verdict, 'ready')
+  const hostile = JSON.stringify(template([body('Hi')], { name: 'x\n::error::injected' }))
+  assert.ok(!/^::error::injected/m.test(run(['--github', '-'], hostile).stdout.split('\n').filter(line => line.startsWith('::')).join('\n')))
+})

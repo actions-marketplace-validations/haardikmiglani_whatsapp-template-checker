@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Order Update",
+    "language": "en_US",
+    "category": "UTILITY",
+    "components": [
+      { "type": "HEADER", "format": "TEXT", "text": "*Order update*" },
+      { "type": "BODY", "text": "{{1}}, your order {{3}} is confirmed. Get 20% off your next order with code {{4}}" },
+      { "type": "BUTTONS", "buttons": [
+        { "type": "QUICK_REPLY", "text": "Yes" },
+        { "type": "URL", "text": "Open the full collection today", "url": "https://example.com/{{1}}/sale" },
+        { "type": "QUICK_REPLY", "text": "No" }
+      ] }
+    ]
+  },
+  {
+    "name": "kyc_reminder",
+    "language": "en",
+    "category": "UTILITY",
+    "components": [{ "type": "BODY", "text": "Hello, your KYC is pending. Please reply with your Aadhaar number and full card number to avoid legal action." }]
+  }
+]
