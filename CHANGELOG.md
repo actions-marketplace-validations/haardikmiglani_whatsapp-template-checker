@@ -2,6 +2,12 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.1.1] - 2026-12-26
+
+### Fixed
+
+- Report the template number and field path for malformed text, buttons, examples and carousel cards. The CLI exits with code 2 for these input errors.
+
 ## [1.1.0] - 2026-12-26
 
 ### Added

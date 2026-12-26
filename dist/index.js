@@ -111,6 +111,76 @@ function jsonProblem(text) {
                             : fault.expected === 'name' ? 'A name in double quotes should be here.' : 'A value is missing or not in quotes.';
     return `This is not valid JSON. Look at line ${lines.length}, column ${lines[lines.length - 1].length + 1}: ${why}`;
 }
+/** Validate the fields the checker reads before calling any string or array method.
+ * Keep field paths zero-based like JSON indexes. Never echo a user's value in an error. */
+function checkShape(item, number) {
+    const invalid = (path, expected) => {
+        throw new InputError(`Template ${number}: ${path} must be ${expected}.`);
+    };
+    const strings = (value, prefix, keys) => {
+        for (const key of keys) {
+            if (value[key] !== undefined && typeof value[key] !== 'string')
+                invalid(prefix + key, 'text');
+        }
+    };
+    const object = (value, path) => isRecord(value) ? value : invalid(path, 'an object');
+    const each = (value, path, visit) => {
+        if (value === undefined)
+            return;
+        if (!Array.isArray(value))
+            return invalid(path, 'a list');
+        value.forEach((entry, index) => {
+            const at = `${path}[${index}]`;
+            visit(object(entry, at), at);
+        });
+    };
+    const textList = (v) => Array.isArray(v) && v.every(s => typeof s === 'string');
+    const button = (row, at) => {
+        strings(row, at + '.', ['type', 'text', 'phone_number', 'url', 'otp_type']);
+        if (row.example !== undefined && typeof row.example !== 'string' && !textList(row.example))
+            invalid(at + '.example', 'text or a list of text values');
+    };
+    const part = (row, at, inCard = false) => {
+        // A missing type is reported as a component problem by the rule checker.
+        if (row.type != null)
+            strings(row, at + '.', ['type']);
+        strings(row, at + '.', ['format', 'text']);
+        each(row.buttons, at + '.buttons', button);
+        if (row.limited_time_offer !== undefined) {
+            const path = at + '.limited_time_offer';
+            strings(object(row.limited_time_offer, path), path + '.', ['text']);
+        }
+        if (row.example !== undefined) {
+            const path = at + '.example.';
+            const sample = object(row.example, at + '.example');
+            for (const key of ['header_text', 'body_text', 'header_handle']) {
+                const v = sample[key];
+                if (v === undefined || typeof v === 'string' || textList(v))
+                    continue;
+                if (key !== 'body_text' || !Array.isArray(v) || !v.every(textList))
+                    invalid(path + key, 'a list of text examples');
+            }
+            for (const key of ['header_text_named_params', 'body_text_named_params']) {
+                each(sample[key], path + key, (entry, name) => strings(entry, name + '.', ['param_name', 'example']));
+            }
+        }
+        if (inCard && row.cards !== undefined)
+            invalid(at + '.cards', 'omitted inside a card');
+        each(row.cards, at + '.cards', (card, name) => each(card.components, name + '.components', (inner, path) => part(inner, path, true)));
+    };
+    strings(item, '', ['name', 'category', 'parameter_format']);
+    if (item.language !== undefined && typeof item.language !== 'string')
+        strings(object(item.language, 'language'), 'language.', ['code']);
+    if (item.components !== undefined)
+        each(item.components, 'components', part);
+    else {
+        strings(item, '', ['header', 'body', 'footer']);
+        each(item.buttons, 'buttons', button);
+        if (item.examples !== undefined && !Object.values(object(item.examples, 'examples')).every(v => typeof v === 'string')) {
+            invalid('examples', 'an object with text values');
+        }
+    }
+}
 /** Accepts one template, a list, Meta's { data: [...] } reply, or the short form with header, body, footer and buttons. */
 export function readTemplates(input) {
     let value = input;
@@ -132,11 +202,9 @@ export function readTemplates(input) {
     return list.map((item, i) => {
         if (!isRecord(item))
             throw new InputError(`Template ${i + 1} is not an object.`);
-        if (item.components !== undefined) {
-            if (!Array.isArray(item.components) || !item.components.every(isRecord))
-                throw new InputError(`Template ${i + 1}: "components" must be a list of objects.`);
+        checkShape(item, i + 1);
+        if (item.components !== undefined)
             return item;
-        }
         if (typeof item.body !== 'string')
             throw new InputError(`Template ${i + 1} needs Meta's "components" list, or a "body" text.`);
         return toTemplate(item);
@@ -292,6 +360,12 @@ function checkAuthentication(add, parts) {
 }
 const ORDER = { error: 0, warning: 1, note: 2 };
 export function checkTemplate(template) {
+    if (!isRecord(template))
+        throw new InputError('Template 1 is not an object.');
+    checkShape(template, 1);
+    return reviewTemplate(template);
+}
+function reviewTemplate(template) {
     const problems = [];
     const add = (id, where, message, fix) => problems.push({ id, level: RULES[id].level, where, message, fix, source: RULES[id].source });
     const parts = template.components ?? [];
@@ -443,7 +517,7 @@ export function checkFiles(files) {
     return files.map(({ file, input }) => ({
         file,
         reports: readTemplates(input).map(template => {
-            const report = checkTemplate(template);
+            const report = reviewTemplate(template);
             const text = (type) => (template.components ?? []).find(part => upper(part.type) === type)?.text?.trim() ?? '';
             if (upper(template.category) === 'AUTHENTICATION' || !text('BODY'))
                 return report;

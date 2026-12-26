@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { checkTemplate, checkTemplates, LIMITS, readTemplates, RULES, type Component, type Report, type RuleId, type Template } from '../src/index.ts'
+import { checkTemplate, checkTemplates, InputError, LIMITS, readTemplates, RULES, type Component, type Report, type RuleId, type Template } from '../src/index.ts'
 
 const example = (name: string) => readFileSync(new URL(`../examples/${name}.json`, import.meta.url), 'utf8')
 const body = (text: string, examples: string[] = []): Component => ({ type: 'BODY', text, ...(examples.length ? { example: { body_text: [examples] } } : {}) })
@@ -223,4 +223,28 @@ test('the JSON reader agrees with JSON.parse on what is valid', () => {
     if (!valid) assert.throws(() => readTemplates(text), /line \d+, column \d+: |stops too early/, text)
   }
   assert.throws(() => readTemplates('['.repeat(200000)), /not valid JSON|too early/)
+})
+
+test('invalid values identify the template and field without a runtime exception', () => {
+  const good = { body: 'Your order has shipped.' }
+  for (const text of [3, false, null, {}, []]) {
+    const bad = { components: [{ type: 'BODY', text }] }
+    assert.throws(() => checkTemplates([good, bad]), /Template 2.*components\[0\]\.text.*text/)
+    assert.throws(() => checkTemplate(bad as unknown as Template), /Template 1.*components\[0\]\.text/)
+  }
+  for (const [input, path] of [
+    [{ body: 'Order {{1}}.', examples: { '1': 12 } }, 'examples'],
+    [{ body: 'Ready', buttons: [null] }, 'buttons[0]'],
+    [{ components: [{ type: 'BUTTONS', buttons: { type: 'URL' } }] }, 'components[0].buttons'],
+    [{ components: [{ type: 'BODY', example: { body_text: [[false]] } }] }, 'body_text'],
+    [{ components: [{ type: 'CAROUSEL', cards: [{ components: [{ type: 'BUTTONS', buttons: [{ type: 'URL', url: false }] }] }] }] }, 'cards[0].components[0].buttons[0].url'],
+    [{ components: [{ type: 'CAROUSEL', cards: [null] }] }, 'cards[0]'],
+    [{ components: [{ type: 'LIMITED_TIME_OFFER', limited_time_offer: { text: 4 } }] }, 'limited_time_offer.text'],
+  ] as const) assert.throws(() => readTemplates(input), (error: Error) => error instanceof InputError && error.message.includes(path))
+  const proc = spawnSync(process.execPath, [new URL('../src/cli.ts', import.meta.url).pathname, '-'], {
+    input: '{"components":[{"type":"BODY","text":3}]}', encoding: 'utf8',
+  })
+  assert.equal(proc.status, 2)
+  assert.match(proc.stderr, /Template 1.*components\[0\]\.text/)
+  assert.doesNotMatch(proc.stderr, /TypeError|file:\/\/|\.trim/)
 })
