@@ -47,7 +47,7 @@ Order Update (en_US) in order.json
   ✗ Header: The header has a formatting mark (*, _, ~ or `).
     Remove it. WhatsApp already shows the header in bold.  [HEADER_MARKDOWN]
   ! Category: Utility templates cannot promote anything. This one mentions a discount.
-    Remove the promotion, or submit it as MARKETING. Meta can change the category of an approved template by itself.  [LOOKS_MARKETING]
+    Keep only the facts about the customer’s own order, payment, account or request, or submit it as MARKETING. Meta can change the category of an approved template by itself.  [LOOKS_MARKETING]
 
 1 template: 0 ready, 0 to check, 1 to fix
 ```
@@ -65,10 +65,10 @@ Order Update (en_US) in order.json
 | **Special formats** | Carousels, limited-time offers, copy-code buttons and one-time password templates |
 | **Lists** | Two templates with the same text, also when they are in different files |
 
-There are 35 rules. [docs/RULES.md](docs/RULES.md) lists each one with the Meta page it comes from. The rules were checked on 25 December 2026.
+There are 36 rules. [docs/RULES.md](docs/RULES.md) lists each one with the Meta page it comes from. The rules were checked on 25 December 2026.
 
 > [!NOTE]
-> “Ready to submit” means that nothing breaks a published rule. A review by Meta still decides, and it can reject a template for reasons that no checker can see.
+> “No problems found” means that nothing breaks a published rule. A review by Meta still decides, and it can reject a template for reasons that no checker can see.
 
 ## Install
 
@@ -142,7 +142,7 @@ The hosted server receives the template text and does not store it. The browser 
 
 ## Questions
 
-**Why did Meta change my utility template to marketing?** Meta decides from the text. One line about an offer is enough. Remove it, or submit the template as marketing.
+**Why did Meta change my utility template to marketing?** Meta decides from the text. One line about an offer is enough, and so is a text that does not say what it is about. `Time-sensitive for {{1}}: {{2}} - reply here` is marketing, whatever you put in the variables. Name the customer's order, payment, account, booking or request in the fixed words, or submit the template as marketing.
 
 **Why can a template not start with a variable?** Meta cannot judge a message that begins or ends with unknown text. Put a word such as “Hi” before it.
 

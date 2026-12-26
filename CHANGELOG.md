@@ -2,6 +2,19 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.2.0] - 2026-12-26
+
+### Fixed
+
+- A utility template passed when it had no sales words, even if nobody could tell what it was about. It now has to name an order, payment, account, booking or request in its fixed words, because Meta counts unclear text as marketing.
+- Invitations, greetings, app promotion, sales pitches, requests for donations and prompts to start a conversation are recognised as marketing.
+
+### Changed
+
+- "Ready to submit" is now "No problems found". Only Meta decides.
+- `category.reasons` also says why a template reads as utility.
+- A template that is not in English gets the note `CATEGORY_NOT_CHECKED`.
+
 ## [1.1.1] - 2026-12-26
 
 ### Fixed

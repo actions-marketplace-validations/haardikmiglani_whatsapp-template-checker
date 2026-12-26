@@ -1,6 +1,6 @@
 {
   "name": "whatsapp-template-checker",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Check WhatsApp message templates against Meta's rules before you submit them. Finds rejection risks, wrong categories, broken variables and button mistakes. Offline, no token.",
   "keywords": ["whatsapp", "whatsapp-business-api", "whatsapp-cloud-api", "whatsapp-template", "message-template", "template-rejected", "template-validator", "linter", "meta", "mcp", "github-action", "cli"],
   "homepage": "https://www.haardik.in/tools/whatsapp-template-checker",

@@ -71,6 +71,11 @@ export declare const RULES: {
     LOOKS_MARKETING: Rule;
     LOOKS_UNCLEAR: Rule;
     LOOKS_AUTHENTICATION: Rule;
+    CATEGORY_NOT_CHECKED: {
+        level: "note";
+        title: string;
+        source: "https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization";
+    };
     DESKTOP_HIDDEN: {
         level: "note";
         title: string;

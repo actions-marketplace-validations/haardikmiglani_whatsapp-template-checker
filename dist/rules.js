@@ -56,5 +56,6 @@ export const RULES = {
     LOOKS_UNCLEAR: warning('Purpose is unclear', SOURCES.category),
     LOOKS_AUTHENTICATION: warning('Sends a one-time code', SOURCES.category),
     // Allowed, but good to know. Notes never change the verdict.
+    CATEGORY_NOT_CHECKED: { level: 'note', title: 'Category wording not checked', source: SOURCES.category },
     DESKTOP_HIDDEN: { level: 'note', title: 'Not shown on WhatsApp desktop', source: SOURCES.components },
 };

@@ -25,10 +25,10 @@ function filesIn(path) {
 }
 /** Templates are untrusted text. Line breaks and escape codes could fake output or add workflow commands. */
 const clean = (text) => text.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, ' ');
-const VERDICT = { fix: 'Fix before you submit', check: 'Check the wording', ready: 'Ready to submit' };
+const VERDICT = { fix: 'Fix before you submit', check: 'Check the wording', ready: 'No problems found' };
 function print(file, reports) {
     for (const report of reports) {
-        console.log(`\n${clean(report.name)} (${clean(report.language) || 'no language'}) in ${clean(file)}\n  ${VERDICT[report.verdict]}`);
+        console.log(`\n${clean(report.name)} (${clean(report.language) || 'no language'}) in ${clean(file)}\n  ${VERDICT[report.verdict]}${report.verdict !== 'fix' && report.category.likely !== report.category.chosen ? `: likely ${report.category.likely.toLowerCase()}` : ''}`);
         for (const problem of report.problems)
             console.log(`  ${{ error: '✗', warning: '!', note: 'i' }[problem.level]} ${clean(`${problem.where}: ${problem.message}`)}\n    ${clean(problem.fix)}  [${problem.id}]`);
     }

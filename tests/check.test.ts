@@ -104,6 +104,38 @@ test('utility templates that promote something', () => {
   assert.equal(checkTemplate(template([body('Get 20% off your next order with us this week.')])).category.likely, 'MARKETING')
 })
 
+test('a utility template has to name what it is about', () => {
+  const report = (text: string, more: Partial<Template> = {}) => checkTemplate(template([body(text)], more))
+  // Meta moved the first one to marketing. The variables could hold anything, so the fixed words decide.
+  for (const text of [
+    "Time-sensitive for {{1}}: {{2}} - reply here and I'll explain.",
+    'Important update for you, {{1}}. Please check it today.', 'Hi {{1}}, just checking in. Are you still interested?',
+    'Reminder for {{1}}: {{2}}. Please act soon.', 'Dear customer, {{1}}. Regards, {{2}} team.',
+    'Hi {{1}}, I am your account manager at {{2}}. Let us connect this week.', 'Hello {{1}}, can we schedule a quick call about your business?',
+    '{{1}} invites you to a webinar on {{2}}. Register here.', 'Your plan for a better future starts here. Talk to us.', 'Congratulations!',
+  ]) {
+    const { category, verdict, problems } = report(text)
+    assert.equal(category.likely, 'MARKETING', text)
+    assert.notEqual(verdict, 'ready', text)
+    assert.ok(problems.some(problem => problem.id === 'LOOKS_UNCLEAR' || problem.id === 'LOOKS_MARKETING'), text)
+  }
+  for (const text of [
+    'Hi {{1}}, we could not collect your EMI of {{2}} on {{3}}. We will try again tomorrow.', 'Your refund of {{1}} was sent to your bank today.',
+    'Ticket {{1}} has been resolved. Reply if the problem is still there.', 'Hi {{1}}, your lab report is ready to download.',
+    'Update for your portfolio {{1}}: the value is {{2}} today.', 'Your appointment with Dr {{1}} is confirmed for {{2}} at our clinic.',
+    'Your documents for loan {{1}} are incomplete. Please upload {{2}} soon.', 'You asked us to call you back. We will ring you at {{1}} today.',
+    'We updated our privacy policy on {{1}}. Tap below to read it.', 'We found a power outage in your area. It should end by {{1}} today.',
+  ]) {
+    const { category } = report(text)
+    assert.equal(category.likely, 'UTILITY', text)
+    assert.ok(category.reasons.length, `${text} has no reason`)
+  }
+  assert.equal(report('Time-sensitive for {{1}}: {{2}} - reply here.', { category: 'MARKETING' }).category.likely, 'MARKETING')
+  // Only English can be judged. The report says so instead of approving in silence.
+  for (const [text, language] of [['आपका ऑर्डर {{1}} भेज दिया गया है और कल पहुँचेगा।', 'hi'], ['आपका ऑर्डर {{1}} भेज दिया गया है और कल पहुँचेगा।', 'en'], ['Su pedido {{1}} llega el viernes a su casa.', 'es']])
+    assert.ok(report(text, { language }).problems.some(problem => problem.id === 'CATEGORY_NOT_CHECKED'), language)
+})
+
 test('one-time codes belong in authentication templates', () => {
   has(template([body('Your OTP is {{1}}. Do not share it with anyone.', ['123456'])]), 'LOOKS_AUTHENTICATION')
   has(template([body('Hello, {{1}} is your verification code for today.', ['123456'])]), 'LOOKS_AUTHENTICATION')
