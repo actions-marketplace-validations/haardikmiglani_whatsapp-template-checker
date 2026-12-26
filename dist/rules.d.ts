@@ -69,9 +69,15 @@ export declare const RULES: {
     SENSITIVE_DATA: Rule;
     THREAT: Rule;
     LOOKS_MARKETING: Rule;
+    CATEGORY_UNSURE: Rule;
     LOOKS_UNCLEAR: Rule;
     LOOKS_AUTHENTICATION: Rule;
     CATEGORY_NOT_CHECKED: {
+        level: "note";
+        title: string;
+        source: "https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization";
+    };
+    LOOKS_UTILITY: {
         level: "note";
         title: string;
         source: "https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization";

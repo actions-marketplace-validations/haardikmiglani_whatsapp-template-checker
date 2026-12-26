@@ -2,6 +2,20 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [1.3.0] - 2026-12-26
+
+### Added
+
+- The report gives the chance that Meta files a utility template as marketing, and marks the parts of the text that decide it. `category.marketing` and `category.parts` hold them.
+- `suggest` repairs a template: it corrects the format, leaves out the promotion, moves a message out of a variable into the fixed words, and turns the details of a finished message into variables. The command prints the result.
+- `TOPICS` has starting points for a message that does not say what it is about.
+- `CATEGORY_UNSURE` for text that could go either way, and `LOOKS_UTILITY` for a marketing template that reads like utility.
+
+### Fixed
+
+- The category no longer depends on a fixed list of nouns. Version 1.2.0 warned about ordinary messages such as "your appointment is confirmed" and "a task was assigned to you". [docs/CATEGORY.md](docs/CATEGORY.md) has the method and the measured results.
+- `VARIABLE_DENSITY` no longer warns about seven words around three variables.
+
 ## [1.2.0] - 2026-12-26
 
 ### Fixed

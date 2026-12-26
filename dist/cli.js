@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkFiles, readTemplates, RULES } from "./index.js";
+import { checkFiles, readTemplates, RULES, suggest, toDraft } from "./index.js";
 const HELP = `whatsapp-template-checker: find WhatsApp template problems before Meta does
 
   whatsapp-template-checker FILE...        check JSON files or folders of them
@@ -26,11 +26,17 @@ function filesIn(path) {
 /** Templates are untrusted text. Line breaks and escape codes could fake output or add workflow commands. */
 const clean = (text) => text.replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, ' ');
 const VERDICT = { fix: 'Fix before you submit', check: 'Check the wording', ready: 'No problems found' };
-function print(file, reports) {
-    for (const report of reports) {
-        console.log(`\n${clean(report.name)} (${clean(report.language) || 'no language'}) in ${clean(file)}\n  ${VERDICT[report.verdict]}${report.verdict !== 'fix' && report.category.likely !== report.category.chosen ? `: likely ${report.category.likely.toLowerCase()}` : ''}`);
+function print(file, reports, templates) {
+    for (const [i, report] of reports.entries()) {
+        console.log(`\n${clean(report.name)} (${clean(report.language) || 'no language'}) in ${clean(file)}\n  ${VERDICT[report.verdict]}`);
+        if (report.category.chosen === 'UTILITY' && report.category.marketing !== null)
+            console.log(`  Chance that Meta files it as marketing: about ${report.category.marketing}%`);
         for (const problem of report.problems)
             console.log(`  ${{ error: '✗', warning: '!', note: 'i' }[problem.level]} ${clean(`${problem.where}: ${problem.message}`)}\n    ${clean(problem.fix)}  [${problem.id}]`);
+        const draft = report.verdict === 'ready' ? null : toDraft(templates[i]);
+        const better = draft && suggest(draft);
+        if (better)
+            console.log(`  → Try this body: ${clean(better.template.body ?? '')}\n${better.changes.map(change => `    ${clean(change)}`).join('\n')}`);
     }
 }
 /** Workflow commands need these characters escaped, or a template could add commands of its own. */
@@ -99,8 +105,8 @@ function main(args) {
     if (options.json)
         console.log(JSON.stringify(all, null, 2));
     else {
-        for (const { file, reports } of all)
-            print(file, reports);
+        for (const [i, { file, reports }] of all.entries())
+            print(file, reports, read[i].input);
         if (options.github)
             for (const { file, reports } of all)
                 for (const report of reports)

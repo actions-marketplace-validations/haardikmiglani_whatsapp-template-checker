@@ -53,9 +53,11 @@ export const RULES = {
     SENSITIVE_DATA: warning('Asks for sensitive details', SOURCES.review),
     THREAT: warning('Threatening wording', SOURCES.review),
     LOOKS_MARKETING: warning('Reads like marketing', SOURCES.category),
+    CATEGORY_UNSURE: warning('Could be utility or marketing', SOURCES.category),
     LOOKS_UNCLEAR: warning('Purpose is unclear', SOURCES.category),
     LOOKS_AUTHENTICATION: warning('Sends a one-time code', SOURCES.category),
     // Allowed, but good to know. Notes never change the verdict.
     CATEGORY_NOT_CHECKED: { level: 'note', title: 'Category wording not checked', source: SOURCES.category },
+    LOOKS_UTILITY: { level: 'note', title: 'Reads like utility', source: SOURCES.category },
     DESKTOP_HIDDEN: { level: 'note', title: 'Not shown on WhatsApp desktop', source: SOURCES.components },
 };

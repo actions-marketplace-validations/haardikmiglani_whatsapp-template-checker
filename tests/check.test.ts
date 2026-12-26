@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { checkTemplate, checkTemplates, InputError, LIMITS, readTemplates, RULES, type Component, type Report, type RuleId, type Template } from '../src/index.ts'
+import { checkTemplate, checkTemplates, InputError, LIMITS, readTemplates, RULES, suggest, toDraft, TOPICS, toTemplate, type Component, type Report, type RuleId, type Template } from '../src/index.ts'
 
 const example = (name: string) => readFileSync(new URL(`../examples/${name}.json`, import.meta.url), 'utf8')
 const body = (text: string, examples: string[] = []): Component => ({ type: 'BODY', text, ...(examples.length ? { example: { body_text: [examples] } } : {}) })
@@ -104,7 +104,7 @@ test('utility templates that promote something', () => {
   assert.equal(checkTemplate(template([body('Get 20% off your next order with us this week.')])).category.likely, 'MARKETING')
 })
 
-test('a utility template has to name what it is about', () => {
+test('the category follows what the message does, not which words it avoids', () => {
   const report = (text: string, more: Partial<Template> = {}) => checkTemplate(template([body(text)], more))
   // Meta moved the first one to marketing. The variables could hold anything, so the fixed words decide.
   for (const text of [
@@ -117,7 +117,7 @@ test('a utility template has to name what it is about', () => {
     const { category, verdict, problems } = report(text)
     assert.equal(category.likely, 'MARKETING', text)
     assert.notEqual(verdict, 'ready', text)
-    assert.ok(problems.some(problem => problem.id === 'LOOKS_UNCLEAR' || problem.id === 'LOOKS_MARKETING'), text)
+    assert.ok(problems.some(problem => ['LOOKS_UNCLEAR', 'LOOKS_MARKETING', 'CATEGORY_UNSURE'].includes(problem.id)), text)
   }
   for (const text of [
     'Hi {{1}}, we could not collect your EMI of {{2}} on {{3}}. We will try again tomorrow.', 'Your refund of {{1}} was sent to your bank today.',
@@ -128,12 +128,56 @@ test('a utility template has to name what it is about', () => {
   ]) {
     const { category } = report(text)
     assert.equal(category.likely, 'UTILITY', text)
-    assert.ok(category.reasons.length, `${text} has no reason`)
+    assert.ok(category.marketing! < 50, text)
   }
   assert.equal(report('Time-sensitive for {{1}}: {{2}} - reply here.', { category: 'MARKETING' }).category.likely, 'MARKETING')
   // Only English can be judged. The report says so instead of approving in silence.
   for (const [text, language] of [['आपका ऑर्डर {{1}} भेज दिया गया है और कल पहुँचेगा।', 'hi'], ['आपका ऑर्डर {{1}} भेज दिया गया है और कल पहुँचेगा।', 'en'], ['Su pedido {{1}} llega el viernes a su casa.', 'es']])
     assert.ok(report(text, { language }).problems.some(problem => problem.id === 'CATEGORY_NOT_CHECKED'), language)
+})
+
+test('messages about events are utility without a fixed list of nouns', () => {
+  for (const text of [
+    'Hi {{1}}, your appointment at {{2}} is confirmed for {{3}}.', 'Hello {{1}}, the instalment of {{2}} for {{3}} is due on {{4}}.', 'Your parcel {{1}} has arrived at our office. You can collect it until {{2}} today.',
+    'Hi {{1}}, your child {{2}} was marked absent today. Please send a note to the school.', 'Payment of {{1}} for order {{2}} was received on {{3}}.',
+  ]) assert.equal(checkTemplate(template([body(text)])).problems.filter(problem => /MARKETING|UNCLEAR|UNSURE/.test(problem.id)).length, 0, text)
+  // The parts add up to the whole message, and the one that decides is marked.
+  const { parts, marketing } = checkTemplate(template([body('Hi {{1}}, your order has shipped. Shop now and save on your next one!')])).category
+  assert.deepEqual(parts.map(part => part.leans), ['utility', 'marketing'])
+  assert.ok(marketing! >= 75)
+  const long = 'Update: your order {{1}} - now packed.\n\nIt ships today.'
+  assert.equal(checkTemplate(template([body(long)])).category.parts.map(part => part.text + part.after).join(''), long)
+  has(template([body('Thank you for visiting us, {{1}}. Would you like to book your next visit?')]), 'CATEGORY_UNSURE')
+  has(template([body('Hi {{1}}, your order {{2}} has shipped and will arrive on {{3}} between 9 and 6.')], { category: 'MARKETING' }), 'LOOKS_UTILITY')
+})
+
+test('suggest repairs the format, drops the promotion and never invents a meaning', () => {
+  const draft = (text: string, examples: Record<string, string> = {}, more: object = {}) => suggest({ name: 'update', language: 'en', category: 'UTILITY', body: text, examples, ...more })
+  // A finished message becomes a template, with its details as examples.
+  const pasted = draft("Time-sensitive: your portfolio is ₹10.5 Cr, up ₹2.1 L since yesterday - reply here and I'll explain.")!
+  assert.equal(pasted.template.body, 'Your portfolio is {{1}}, up {{2}} since yesterday.')
+  assert.deepEqual(pasted.template.examples, { 1: '₹10.5 Cr', 2: '₹2.1 L' })
+  assert.equal(pasted.report.verdict, 'ready')
+  // The same message can hide in an example.
+  assert.equal(draft("Time-sensitive: {{1}} - reply here and I'll explain.", { 1: 'your portfolio is ₹10.5 Cr, up ₹2.1 L since yesterday' })!.template.body, pasted.template.body)
+  // The offer leaves before its number could become a harmless-looking variable.
+  const visit = draft('Hi Asha, your appointment is confirmed for 12 June at 10:30 am. Hurry, book a checkup at 30% off!')!
+  assert.equal(visit.template.body, 'Hi {{1}}, your appointment is confirmed for {{2}} at {{3}}.')
+  assert.equal(draft('Great news {{1}}! Your loan application {{2}} is approved. Talk to us today!', { 1: 'Asha', 2: 'TEST-1' })!.template.body, 'Hi {{1}}, your loan application {{2}} is approved.')
+  const repaired = draft('{{1}}, your order {{3}} is confirmed and will arrive on {{4}}', { 1: 'Asha' }, { name: 'Order Update', header: '*Order update*' })!
+  assert.deepEqual([repaired.template.name, repaired.template.header, repaired.template.body], ['order_update', 'Order update', 'Hi {{1}}, your order {{2}} is confirmed and will arrive on {{3}}.'])
+  assert.equal(repaired.report.problems.filter(problem => problem.level === 'error').length, 0)
+  // Nothing useful is left without the promotion, or nobody can tell what the message is about.
+  for (const text of ['We miss you, {{1}}! Come back and enjoy {{2}}.', "Time-sensitive for {{1}}: {{2}} - reply here and I'll explain.", 'Get 20% off everything this week.']) assert.equal(draft(text, { 1: 'a', 2: 'b' }), null, text)
+  assert.equal(draft('Hi {{1}}, your order {{2}} has shipped and will arrive on {{3}} at your door.', { 1: 'Asha', 2: 'TEST-1', 3: 'Friday' }), null)
+  assert.equal(draft('See https://example.com/a/2025/10 for your order 4521 today.')!.template.body, 'See https://example.com/a/2025/10 for your order {{1}} today.')
+  const start = performance.now()
+  for (const text of ['a: '.repeat(341), 'offer. '.repeat(146), '- '.repeat(512), 'Buy it now. '.repeat(24)]) draft(text)
+  assert.ok(performance.now() - start < 2000)
+  const listed = toDraft(toTemplate({ name: 'a', language: 'en', category: 'UTILITY', header: 'Hi', body: 'Hi {{1}}, your order is here.', examples: { 1: 'Asha' }, buttons: [{ type: 'QUICK_REPLY', text: 'Thanks' }] }))!
+  assert.deepEqual([listed.header, listed.examples, listed.buttons?.length], ['Hi', { 1: 'Asha' }, 1])
+  assert.equal(toDraft({ components: [{ type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Hi' }] }), null)
+  for (const topic of TOPICS) assert.equal(checkTemplate(toTemplate({ language: 'en', category: 'UTILITY', ...topic.draft })).verdict, 'ready', topic.id)
 })
 
 test('one-time codes belong in authentication templates', () => {

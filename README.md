@@ -4,7 +4,7 @@
 
 # WhatsApp Template Checker
 
-**Find out why Meta would reject a WhatsApp message template, before you submit it.** It checks variables, example values, lengths, buttons, headers and carousels against Meta's published rules, and warns when a utility template reads like marketing. Every finding says how to fix it and links to the rule.
+**Find out why Meta would reject a WhatsApp message template, before you submit it.** It checks variables, example values, lengths, buttons, headers and carousels against Meta's published rules, estimates whether Meta will file it as utility or marketing, and writes a repaired version. Every finding says how to fix it and links to the rule.
 
 It works offline, has no dependencies and never asks for an access token.
 
@@ -36,6 +36,7 @@ The checker disagrees:
 ```text
 Order Update (en_US) in order.json
   Fix before you submit
+  Chance that Meta files it as marketing: about 85%
   ✗ Name: “Order Update” has characters that Meta does not accept.
     Use lowercase letters, numbers and underscores, such as order_update.  [NAME]
   ✗ Body: Some variables have no example value.
@@ -46,8 +47,15 @@ Order Update (en_US) in order.json
     Put some words before the first variable and after the last one.  [VARIABLE_EDGE]
   ✗ Header: The header has a formatting mark (*, _, ~ or `).
     Remove it. WhatsApp already shows the header in bold.  [HEADER_MARKDOWN]
-  ! Category: Utility templates cannot promote anything. This one mentions a discount.
-    Keep only the facts about the customer’s own order, payment, account or request, or submit it as MARKETING. Meta can change the category of an approved template by itself.  [LOOKS_MARKETING]
+  ! Category: Meta will probably file this as marketing. It has a discount.
+    Say what happened to the customer’s own order, payment, account, booking or request, and leave out everything else. Or submit it as MARKETING.  [LOOKS_MARKETING]
+  → Try this body: Hi {{1}}, your order {{2}} has shipped.
+    Left out “Get 20% off your next order”.
+    Added words before the first variable.
+    Removed the formatting marks from the header.
+    Changed the name to order_update.
+    Numbered the variables from {{1}} without gaps.
+    Added made-up examples.
 
 1 template: 0 ready, 0 to check, 1 to fix
 ```
@@ -60,12 +68,12 @@ Order Update (en_US) in order.json
 | **Examples** | Missing example values for the body, the header or a link |
 | **Lengths** | Body over 1,024 characters, header or footer over 60, button label over 25, link over 2,000 |
 | **Buttons** | More than 10, more than two links or one phone number, quick replies mixed between other buttons, a variable in the middle of a link |
-| **Category** | Discounts, offers and other promotion in a utility template |
+| **Category** | The chance that Meta files a utility template as marketing, and the sentence that decides it. [How it works](docs/CATEGORY.md) |
 | **Wording** | A request for a full card or Aadhaar number, a line that reads as a threat |
 | **Special formats** | Carousels, limited-time offers, copy-code buttons and one-time password templates |
 | **Lists** | Two templates with the same text, also when they are in different files |
 
-There are 36 rules. [docs/RULES.md](docs/RULES.md) lists each one with the Meta page it comes from. The rules were checked on 25 December 2026.
+There are 38 rules. [docs/RULES.md](docs/RULES.md) lists each one with the Meta page it comes from. The rules were checked on 25 December 2026.
 
 > [!NOTE]
 > “No problems found” means that nothing breaks a published rule. A review by Meta still decides, and it can reject a template for reasons that no checker can see.

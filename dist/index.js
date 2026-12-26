@@ -2,7 +2,10 @@
  * Checks WhatsApp message templates against Meta's documented rules before they are submitted.
  * Pure and offline: no network, no tokens, no dependencies.
  */
+import { promotions, readMessage, readsEnglish, sendsCode, things } from "./category.js";
 import { LIMITS, MOST, RULES } from "./rules.js";
+export {} from "./category.js";
+export { suggest, TOPICS, valuesToVariables } from "./rewrite.js";
 export { LIMITS, RULES, SOURCES } from "./rules.js";
 // ---------------------------------------------------------------- reading
 const VARIABLE = /\{\{\s*([^{}]*?)\s*\}\}/g;
@@ -33,6 +36,33 @@ export function toTemplate(draft) {
             ...(draft.footer ? [{ type: 'FOOTER', text: draft.footer }] : []),
             ...(draft.buttons?.length ? [{ type: 'BUTTONS', buttons: draft.buttons }] : []),
         ],
+    };
+}
+/** The short form of a template, or null when it has parts that the short form cannot hold, such as media, cards or offers. */
+export function toDraft(template) {
+    const parts = template.components ?? [];
+    const part = (type) => parts.find(item => upper(item.type) === type);
+    const header = part('HEADER'), body = part('BODY');
+    if (!body?.text || parts.some(item => !['HEADER', 'BODY', 'FOOTER', 'BUTTONS'].includes(upper(item.type))) || (header && (upper(header.format) || 'TEXT') !== 'TEXT'))
+        return null;
+    const examples = {};
+    for (const [item, name] of [[header, 'header'], [body, 'body']]) {
+        const named = item?.example?.[`${name}_text_named_params`];
+        if (Array.isArray(named)) {
+            for (const { param_name, example } of named)
+                if (param_name && example)
+                    examples[param_name] = example;
+        }
+        else if (item) {
+            const values = exampleValues(item, name);
+            variablesIn(item.text).forEach((key, i) => { if (values[i])
+                examples[key] = values[i]; });
+        }
+    }
+    return {
+        name: template.name, language: typeof template.language === 'string' ? template.language : undefined, category: template.category,
+        ...(header?.text ? { header: header.text } : {}), body: body.text, ...(part('FOOTER')?.text ? { footer: part('FOOTER').text } : {}),
+        ...(part('BUTTONS')?.buttons?.length ? { buttons: part('BUTTONS').buttons } : {}), examples,
     };
 }
 export class InputError extends Error {
@@ -211,91 +241,35 @@ export function readTemplates(input) {
     });
 }
 // ---------------------------------------------------------------- wording
-/** Wording that Meta's category page describes as promotion. Each entry is one reason, so a report can name it. */
-const PROMOTION = [
-    [/(?:\b\d+|\{\{[^{}]*\}\})\s*%\s*(?:off|discount|cashback)|\b(?:flat|upto|up to)\s+(?:rs\.?|inr|₹|\$|€|£)?\s*\d+[\d,.]*\s*%?\s*(?:off|discount|cashback)/i, 'a discount'],
-    [/\b(?:discount|coupon|promo(?:tion|tional)?(?: code)?|voucher|cashback|sale|clearance|deals?|offers?|bonus|giveaway|lucky draw|free gift)\b/i, 'an offer or sale'],
-    [/\b(?:shop now|buy now|order now|book now|explore now|grab (?:it|yours|now)|hurry|limited (?:time|period|stock)|last chance|don['’]?t miss|while stocks last|exclusive(?:ly)? for you)\b/i, 'a push to buy'],
-    [/\b(?:new (?:arrivals?|collection|launch|range)|now (?:open|available)|introducing|just launched|check out our|you (?:may|might) also like|recommended for you|upgrade (?:to (?:our|the|premium|pro|plus)|now|today|your plan))\b/i, 'a product promotion'],
-    [/\b(?:renew (?:now|your (?:plan|subscription|membership))|(?:items?|products?) (?:left |waiting )?in your cart|complete your (?:purchase|order)|we miss you|come back|(?:in|left in) your cart|pick up where you left off|saved search|you have not used|haven['’]?t used)\b/i, 'a renewal, cart or come-back reminder'],
-    [/\b(?:did you know|looking for (?:a|an|the|your|some)\b[^.!?\n]*\?|just opened|newest|is around the corner|join us|celebrate with|pre-?approved|introductory|you (?:can|could) (?:now )?(?:win|earn|save|enjoy)|save up to)\b|\bpre_approved\b/i, 'news or an invitation'],
-    [/\b(?:apply (?:now|today)|talk to (?:us|our (?:team|experts?))|(?:show|give) you a demo|(?:quick|short) (?:call|chat)|webinar|get your (?:\w+ ){0,3}(?:card|loan) (?:in|within))\b/i, 'a sales pitch'],
-    [/\b(?:donat(?:e|ion|ions)|fundrais(?:er|ing)|support our (?:cause|campaign|mission))\b/i, 'a request for support'],
-    [/\b(?:download (?:it|our app|the app|now)|install (?:our|the) app|in-app only|in our app|joined our community|refer a friend|invite your friends)\b/i, 'a push to use an app'],
-    [/\b(?:happy (?:birthday|new year|diwali|holi|eid|christmas|anniversary)|happy_birthday|season['’]?s greetings|merry christmas|we wish you|as we approach the end|looking? forward to (?:continuing to )?serv(?:e|ing) you|valued customer)\b/i, 'a greeting or a thank-you to build the relationship'],
-    [/\b(?:repl(?:y|ies)|text|message|write|ping|call|dm)\b(?: (?:here|us|me|back|to this(?: message)?|yes|hi|now))+[^.!?\n]{0,40}\b(?:explain|know more|learn more|find out|more details|get (?:the )?details|tell you|show you|interested|discover)\b|\b(?:i|we)['’]?(?:ll| will| can) (?:explain|tell you more|show you how)\b|\breach out if (?:i|we) can help\b|\bhelp you discover\b/i, 'a prompt to start a conversation'],
-    [/\bapologi[sz]e\b[\s\S]*\b(?:deposited|added|given you)\b[\s\S]{0,30}\bto your (?:account|wallet)\b/i, 'a goodwill credit'],
-];
-/**
- * What ties a message to something the customer has or asked for. Meta wants utility text to be "clearly related to their order,
- * account, services, or transactions", so a template without any of these is not utility. Variables do not count: a reviewer
- * sees only the fixed words and one example. Each entry is what the report says it found.
- */
-const THING = [
-    ['order|parcel|package|shipment|delivery|consignment|courier|purchase|item|return|replacement|exchange|pickup', 'an order or delivery'],
-    ['payment|invoice|bill|receipt|refund|transaction|transfer|payout|disbursement|settlement|instal+ment|emi|dues?|autopay|mandate|sip|salary|payslip|fees?|premium|tax', 'a payment'],
-    ['account|balance|statement|portfolio|investments?|folio|holdings?|card|wallet|profile|plan|subscription|membership|policy|warranty|password|pin|sim|connection|deposit|limit', 'an account or plan'],
-    ['appointment|booking|reservation|table|visit|consultation|slot|meeting|session|class|exam|interview|flight|train|bus|trip|ride|journey|ticket|seat|room|stay|check-?in|cab|driver|technician|boarding pass|test results?|lab results?|report|prescription', 'a booking or visit'],
-    ['request|complaint|case|claim|application|loan|documents?|kyc|verification|registration|enrol+ment|admission|certificate|opt-?in|opt-?out|enquiry|inquiry|query|call with|service', 'a request or application'],
-    ['child|son|daughter|ward|student|vehicle|car|device|phone|meter|property|flat', 'something the customer has'],
-];
-const ANCHORS = [
-    ...THING.flatMap(([words, found]) => [
-        // "your last order", "your monthly payment". A few words may stand between.
-        [new RegExp(`\\byour\\b(?: [\\w-]+| …){0,3} (?:${words})s?\\b`, 'i'), found],
-        // "order {{1}}", "invoice no. {{1}}"
-        [new RegExp(`\\b(?:${words})s?(?: (?:id|no\\.?|number|ref(?:erence)?))?:? ?#? ?…`, 'i'), found],
-    ]),
-    [/\byou (?:ordered|bought|purchased|booked|requested|paid|applied|registered|subscribed|enrolled|chatted with us|called us|asked)\b|\bas (?:you )?requested\b/i, 'something the customer did'],
-    [/\b(?:confirming|confirmed) (?:your )?opt-?(?:in|out)\b|\bno longer receive messages\b/i, 'an opt-in'],
-    [/\b(?:(?:privacy policy|terms(?: of (?:use|service))?|(?:phone )?number|address|working hours|branch)\b[^.!?\n]{0,30}\b(?:updated|changed|moved)|(?:updated|changed|moved) our\b)/i, 'a change to the service'],
-    [/\b(?:alert in your area|remain indoors|evacuat\w+|(?:health|state of) emergency|emergency|support services for|outage|disruption|halted|recalled|recall notice|vaccin\w*|to vote on|voter|power cut|water supply)\b/i, 'a safety or service notice'],
-];
-/** The checks read English. Another script or language code means that they cannot judge the wording. */
-const readsEnglish = (language, words) => {
-    const letters = words.replace(VARIABLE, ' ').match(/\p{L}/gu) ?? [];
-    const latin = letters.filter(letter => /\p{Script=Latin}/u.test(letter)).length;
-    return /^en(?:_|$)/i.test(String(language ?? 'en')) && latin >= letters.length / 2;
-};
-const NOTHING_NAMED = 'no order, payment, account, booking or request of the customer';
-const ONE_TIME_CODE = /\b(?:otp|one[- ]time (?:password|passcode|pin|code)|verification code|login code|security code|authentication code)\b/i;
-const SENDS_CODE = /(?:\{\{[^{}]*\}\}\s+is\s+(?:your|the)\b|\b(?:code|otp|password|passcode|pin)\b[^.!?\n]{0,25}(?:is|:)\s*\*?\{\{)/i;
 const ASK = '(?:send|share|reply with|provide|enter|submit|confirm|give|tell us|upload|mail|whatsapp)';
 const SECRET = '(?:(?:full |complete |entire )?(?:credit |debit |payment )?card (?:number|details)|cvv|cvc|atm pin|upi pin|(?:bank )?account number|net ?banking password|aadhaa?r(?: card| number)?|pan(?: card| number)|passport(?: number| copy)?|driving licen[cs]e|voter id|social security number|ssn|national id(?:entity)?(?: number| card)?)';
 const SENSITIVE = new RegExp(`\\b${ASK}\\b[^.!?\\n]{0,60}\\b${SECRET}\\b`, 'i');
 /** Meta allows part of an identifier, such as the last four digits. */
 const PARTIAL = /\b(?:last|ending|ends|first)\b[^.!?\n]{0,20}\b(?:\d|two|three|four|five|six|digits?|with|in)\b/i;
 const THREAT = /\b(?:legal action|legal proceedings|file (?:a )?(?:case|fir|suit)|police (?:complaint|case)|arrest(?:ed)?|court (?:case|notice)|sue you|jail|contact your (?:family|friends|employer|relatives|contacts)|inform your (?:family|friends|employer|relatives)|(?:publish|post|share) your (?:name|photo|picture)|defaulter list|face (?:the )?consequences|we (?:will|shall) (?:find|visit) you)\b/i;
+/** Below the first number the message is almost always utility, and from the second one almost always marketing. docs/CATEGORY.md has the counts. */
+export const UNSURE = 30, PROBABLE = 75;
 function likelyCategory(template, texts) {
     const chosen = upper(template.category);
     const words = texts.join('\n');
     const kinds = (template.components ?? []).map(part => upper(part.type));
-    const reasons = [];
-    if (ONE_TIME_CODE.test(words) && SENDS_CODE.test(words))
-        return { chosen, likely: 'AUTHENTICATION', reasons: ['a one-time code'] };
-    if (kinds.includes('CAROUSEL'))
-        reasons.push('a carousel, which only marketing templates can have');
-    if (kinds.includes('LIMITED_TIME_OFFER'))
-        reasons.push('a limited-time offer');
-    if ((template.components ?? []).some(part => part.buttons?.some(button => upper(button.type) === 'COPY_CODE')))
-        reasons.push('a coupon-code button');
-    // "Special offer" is a promotion. "We offer support" and "offer letter" are not.
-    const cleaned = words.replace(/\b(?:job |your )?offer letters?\b/gi, '').replace(/\b(?:no|without any|not an?) (?:offers?|discounts?|promotions?)\b/gi, '').replace(/\bwe offer\b/gi, '').replace(/\b(?:sale|gift) (?:deed|invoice|agreement)\b/gi, '');
-    for (const [pattern, reason] of PROMOTION)
-        if (pattern.test(cleaned))
-            reasons.push(reason);
-    if (reasons.length && chosen !== 'UTILITY')
-        return { chosen, likely: 'MARKETING', reasons };
-    if (chosen === 'MARKETING' || chosen === 'AUTHENTICATION')
-        return { chosen, likely: chosen, reasons };
-    if (!readsEnglish(template.language, words))
-        return { chosen, likely: reasons.length ? 'MARKETING' : 'UTILITY', reasons };
-    // An account manager is a person who sells, not the customer's account.
-    const fixed = words.replace(/\b(?:account|relationship) manager\b/gi, '').replace(VARIABLE, '…').replace(/[*_~`]/g, '').replace(/[ \t]+/g, ' ');
-    const found = [...new Set(ANCHORS.filter(([pattern]) => pattern.test(fixed)).map(([, name]) => name))];
-    if (found.length && !reasons.length)
-        return { chosen, likely: 'UTILITY', reasons: found };
-    return { chosen, likely: 'MARKETING', reasons: found.length ? reasons : [...reasons, NOTHING_NAMED] };
+    const only = [
+        ...(kinds.includes('CAROUSEL') ? ['a carousel, which only marketing templates can have'] : []),
+        ...(kinds.includes('LIMITED_TIME_OFFER') ? ['a limited-time offer'] : []),
+        ...((template.components ?? []).some(part => part.buttons?.some(button => upper(button.type) === 'COPY_CODE')) ? ['a coupon-code button'] : []),
+    ];
+    const unknown = { chosen, marketing: null, parts: [], vague: false };
+    if (sendsCode(words))
+        return { ...unknown, likely: 'AUTHENTICATION', reasons: ['a one-time code'] };
+    if (chosen === 'AUTHENTICATION')
+        return { ...unknown, likely: chosen, reasons: [] };
+    const promoted = [...only, ...promotions(words)];
+    if (!words.trim() || !readsEnglish(template.language, words))
+        return { ...unknown, likely: promoted.length ? 'MARKETING' : chosen || 'UTILITY', reasons: promoted };
+    const { chance, parts, vague } = readMessage(words);
+    const marketing = only.length ? 99 : chance;
+    const likely = marketing >= 50 ? 'MARKETING' : 'UTILITY';
+    return { chosen, likely, marketing, parts, vague, reasons: likely === 'MARKETING' ? promoted : things(words) };
 }
 const FORMATS = ['TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT', 'LOCATION', 'GIF', 'PRODUCT'];
 const PARTS = ['HEADER', 'BODY', 'FOOTER', 'BUTTONS', 'CAROUSEL', 'LIMITED_TIME_OFFER'];
@@ -460,7 +434,7 @@ function reviewTemplate(template) {
             const count = [...text.matchAll(VARIABLE)].length;
             if (count && !words)
                 add('LOOKS_UNCLEAR', 'Body', 'The body is only variables, so nobody can tell what it is for.', 'Write the message and use variables only for the details that change.');
-            else if (count && words < count * 3)
+            else if (count && words < count * 2 + 1)
                 add('VARIABLE_DENSITY', 'Body', `There ${count === 1 ? 'is 1 variable' : `are ${count} variables`} and only ${words} ${words === 1 ? 'word' : 'words'} around ${count === 1 ? 'it' : 'them'}.`, 'Add more fixed text or remove a variable. Meta does not publish the exact limit.');
         }
     }
@@ -545,18 +519,27 @@ function reviewTemplate(template) {
         add('THREAT', 'Text', `This can read as a threat: “${threat.trim().slice(0, 120)}”`, 'State the amount and the date, and offer help.');
     if (guess.likely === 'AUTHENTICATION' && category !== 'AUTHENTICATION')
         add('LOOKS_AUTHENTICATION', 'Category', 'It seems to send a one-time code. Only authentication templates may do that.', 'Create it as an AUTHENTICATION template with a code button.');
-    const unnamed = guess.reasons[0] === NOTHING_NAMED;
-    if (unnamed && category === 'UTILITY' && body?.text?.trim() && !problems.some(problem => problem.id === 'LOOKS_UNCLEAR'))
-        add('LOOKS_UNCLEAR', 'Category', 'Meta will probably move this to marketing. Outside the variables, the text does not name an order, payment, account, booking or request of the customer, and Meta counts unclear text as marketing.', 'Say what the message is about in the fixed words, such as “Update for your account {{1}}: your balance is {{2}} today.” Use variables only for details. Or submit it as MARKETING.');
-    if (category === 'UTILITY' && guess.likely === 'UTILITY' && !guess.reasons.length)
-        add('CATEGORY_NOT_CHECKED', 'Category', 'The wording was not checked, because these checks read English only. Meta can still move the template to marketing.', 'Check that the text names the customer’s order, payment, account, booking or request, and promotes nothing.');
-    if (guess.likely === 'MARKETING' && !unnamed && category === 'UTILITY')
-        add('LOOKS_MARKETING', 'Category', `Meta will probably move this to marketing. It has ${guess.reasons.join(' and ')}.`, 'Keep only the facts about the customer’s own order, payment, account or request, or submit it as MARKETING. Meta can change the category of an approved template by itself.');
+    const { vague, ...reading } = guess;
+    const quoted = guess.parts.filter(part => part.leans === 'marketing').slice(0, 2).map(part => `“${part.text.slice(0, 80)}”`).join(' and ');
+    const why = guess.reasons.length ? ` It has ${guess.reasons.join(' and ')}.` : quoted ? ` This part reads like marketing: ${quoted}.` : guess.likely === 'MARKETING' ? ' It reads like an invitation, not like news about something the customer did.' : ' The fixed words do not clearly say what the customer did or asked for.';
+    const keep = 'Say what happened to the customer’s own order, payment, account, booking or request, and leave out everything else. Or submit it as MARKETING.';
+    if (category === 'UTILITY' && body?.text?.trim() && !problems.some(problem => problem.id === 'LOOKS_UNCLEAR')) {
+        if (guess.marketing === null && guess.likely === 'UTILITY')
+            add('CATEGORY_NOT_CHECKED', 'Category', 'The wording was not checked, because these checks read English only. Meta can still move the template to marketing.', 'Check that the text is about the customer’s order, payment, account, booking or request, and promotes nothing.');
+        else if (vague && !guess.reasons.length)
+            add('LOOKS_UNCLEAR', 'Category', 'Meta will probably file this as marketing. Without the variables, nobody can tell what the message is about, and Meta counts unclear text as marketing.', 'Say it in the fixed words, such as “Update for your account {{1}}: your balance is {{2}} today.” Use variables only for details. Or submit it as MARKETING.');
+        else if (guess.likely === 'MARKETING' && (guess.marketing ?? 99) >= PROBABLE)
+            add('LOOKS_MARKETING', 'Category', `Meta will probably file this as marketing.${why}`, keep);
+        else if ((guess.marketing ?? 0) >= UNSURE)
+            add('CATEGORY_UNSURE', 'Category', `This could go either way.${guess.reasons.length && guess.likely === 'UTILITY' ? '' : why}`, keep);
+    }
+    if (category === 'MARKETING' && guess.marketing !== null && guess.marketing < 10)
+        add('LOOKS_UTILITY', 'Category', 'This reads like a utility message, not like marketing.', 'If it is only about something the customer did or asked for, you can submit it as UTILITY.');
     problems.sort((a, b) => ORDER[a.level] - ORDER[b.level]);
     return {
         name: name || 'Untitled', language,
         verdict: problems.some(problem => problem.level === 'error') ? 'fix' : problems.some(problem => problem.level === 'warning') ? 'check' : 'ready',
-        problems, category: guess,
+        problems, category: reading,
         counts: { body: length(body?.text), bodyLimit, header: length(header?.text), footer: length(footer?.text), variables: new Set(names).size, buttons: buttons.length },
     };
 }

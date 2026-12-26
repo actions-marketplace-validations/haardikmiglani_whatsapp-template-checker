@@ -1,6 +1,6 @@
 # Rules
 
-All 36 checks, with the Meta page that each one comes from. An **error** breaks a published rule. A **warning** needs a person to look. A **note** changes nothing about the result.
+All 38 checks, with the Meta page that each one comes from. An **error** breaks a published rule. A **warning** needs a person to look. A **note** changes nothing about the result.
 
 This file is written by `npm run docs`. Back to the [README](../README.md).
 
@@ -38,7 +38,9 @@ This file is written by `npm run docs`. Back to the [README](../README.md).
 | `SENSITIVE_DATA` | Warning | Asks for sensitive details | [template-review](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-review) |
 | `THREAT` | Warning | Threatening wording | [template-review](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-review) |
 | `LOOKS_MARKETING` | Warning | Reads like marketing | [template-categorization](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization) |
+| `CATEGORY_UNSURE` | Warning | Could be utility or marketing | [template-categorization](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization) |
 | `LOOKS_UNCLEAR` | Warning | Purpose is unclear | [template-categorization](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization) |
 | `LOOKS_AUTHENTICATION` | Warning | Sends a one-time code | [template-categorization](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization) |
 | `CATEGORY_NOT_CHECKED` | Note | Category wording not checked | [template-categorization](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization) |
+| `LOOKS_UTILITY` | Note | Reads like utility | [template-categorization](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization) |
 | `DESKTOP_HIDDEN` | Note | Not shown on WhatsApp desktop | [components](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components) |

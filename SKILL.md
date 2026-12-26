@@ -15,6 +15,8 @@ Run the commands from the folder of this skill. They need Node.js 18 or newer, a
    node dist/cli.js template.json
    ```
 
+   The command prints the chance that Meta files the template as marketing, and a repaired body when it can write one. Check that the repaired body still says what the user means.
+
    Use `-` instead of a file name to read standard input, and `--json` for a structured report.
 3. Fix every ✗ and run it again. For a `!`, explain the choice and let the user decide, especially between utility and marketing.
 4. Show the final text and what changed.
