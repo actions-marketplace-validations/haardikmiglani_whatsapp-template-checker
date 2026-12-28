@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.haardikmiglani/whatsapp-template-checker",
+  "title": "WhatsApp Template Checker",
+  "description": "Finds what Meta could reject in a WhatsApp message template and says how to fix it.",
+  "version": "1.3.0",
+  "repository": {
+    "url": "https://github.com/haardikmiglani/whatsapp-template-checker",
+    "source": "github"
+  },
+  "websiteUrl": "https://mcp.haardik.in/servers/whatsapp-template-checker",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.haardik.in/whatsapp-template-checker"
+    }
+  ]
+}
